@@ -101,6 +101,17 @@ func runCSVCommand(t *testing.T, command, elevationServiceURL string) []map[stri
 	return rows
 }
 
+// cell returns a row's value under a header, failing when the command wrote no such column, so
+// an empty value always means an empty cell.
+func cell(t *testing.T, row map[string]string, header string) string {
+	t.Helper()
+	v, ok := row[header]
+	if !ok {
+		t.Fatalf("no column %q", header)
+	}
+	return v
+}
+
 // A waypoint the elevation service has no value for gets an empty calibrated cell; the others
 // keep theirs.
 func TestWpt2csvLeavesMissingElevationEmpty(t *testing.T) {
@@ -110,11 +121,11 @@ func TestWpt2csvLeavesMissingElevationEmpty(t *testing.T) {
 	}
 	want := []string{"1000.000000", "", "1002.000000"}
 	for i, row := range rows {
-		if got := row["Elevation (Calibrated) (m)"]; got != want[i] {
+		if got := cell(t, row, "Elevation (Calibrated) (m)"); got != want[i] {
 			t.Errorf("waypoint %d calibrated elevation = %q, want %q", i, got, want[i])
 		}
 	}
-	if got := rows[1]["Elevation (m)"]; got != "110.000000" {
+	if got := cell(t, rows[1], "Elevation (m)"); got != "110.000000" {
 		t.Errorf("waypoint 1 elevation = %q, want the GPX's own 110", got)
 	}
 }
@@ -128,23 +139,23 @@ func TestGpx2csvLeavesMissingElevationEmpty(t *testing.T) {
 	}
 	calibratedLeg := []string{"Gain/Loss (Calibrated) (m)", "Slope (Calibrated)", "Vertical Speed (Calibrated) (m/H)", "KmE/H (Calibrated)", "EpH (Calibrated)"}
 
-	if got := rows[0]["Elevation (Calibrated) (m)"]; got != "1000.000000" {
+	if got := cell(t, rows[0], "Elevation (Calibrated) (m)"); got != "1000.000000" {
 		t.Errorf("point 0 calibrated elevation = %q, want 1000", got)
 	}
 	for i := 1; i <= 2; i++ {
 		for _, h := range calibratedLeg {
-			if got := rows[i][h]; got != "" {
+			if got := cell(t, rows[i], h); got != "" {
 				t.Errorf("point %d %s = %q, want empty: a leg end has no elevation", i, h, got)
 			}
 		}
-		if got := rows[i]["Gain/Loss (m)"]; got != "10.000000" {
+		if got := cell(t, rows[i], "Gain/Loss (m)"); got != "10.000000" {
 			t.Errorf("point %d gain/loss = %q, want the GPX's own 10", i, got)
 		}
 	}
-	if got := rows[1]["Elevation (Calibrated) (m)"]; got != "" {
+	if got := cell(t, rows[1], "Elevation (Calibrated) (m)"); got != "" {
 		t.Errorf("point 1 calibrated elevation = %q, want empty", got)
 	}
-	if got := rows[2]["Elevation (Calibrated) (m)"]; got != "1002.000000" {
+	if got := cell(t, rows[2], "Elevation (Calibrated) (m)"); got != "1002.000000" {
 		t.Errorf("point 2 calibrated elevation = %q, want 1002", got)
 	}
 }
@@ -162,10 +173,23 @@ func TestGpx2csvComputesCalibratedLegs(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	rows := runCSVCommand(t, "gpx2csv", srv.URL)
-	if got := rows[1]["Gain/Loss (Calibrated) (m)"]; got != "20.000000" {
+	if got := cell(t, rows[1], "Gain/Loss (Calibrated) (m)"); got != "20.000000" {
 		t.Errorf("point 1 calibrated gain/loss = %q, want 20", got)
 	}
-	if got := rows[2]["Elevation (Calibrated) (m)"]; got != "1040.000000" {
+	// 20 m up in one minute.
+	if got := cell(t, rows[1], "Vertical Speed (Calibrated) (m/H)"); got != "1200.000000" {
+		t.Errorf("point 1 calibrated vertical speed = %q, want 1200", got)
+	}
+	for _, h := range []string{"Slope (Calibrated)", "KmE/H (Calibrated)", "EpH (Calibrated)"} {
+		if got := cell(t, rows[1], h); got == "" || strings.HasPrefix(got, "0.000000") || strings.HasPrefix(got, "-") {
+			t.Errorf("point 1 %s = %q, want a positive value for an uphill leg", h, got)
+		}
+	}
+	// Uphill, KmE and EpH add the same 1 km per 100 m of gain.
+	if km, ep := cell(t, rows[1], "KmE/H (Calibrated)"), cell(t, rows[1], "EpH (Calibrated)"); km != ep {
+		t.Errorf("point 1 calibrated KmE/H %q and EpH %q differ on an uphill leg", km, ep)
+	}
+	if got := cell(t, rows[2], "Elevation (Calibrated) (m)"); got != "1040.000000" {
 		t.Errorf("point 2 calibrated elevation = %q, want 1040", got)
 	}
 }
