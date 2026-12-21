@@ -4,10 +4,12 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -180,14 +182,24 @@ func TestGpx2csvComputesCalibratedLegs(t *testing.T) {
 	if got := cell(t, rows[1], "Vertical Speed (Calibrated) (m/H)"); got != "1200.000000" {
 		t.Errorf("point 1 calibrated vertical speed = %q, want 1200", got)
 	}
-	for _, h := range []string{"Slope (Calibrated)", "KmE/H (Calibrated)", "EpH (Calibrated)"} {
-		if got := cell(t, rows[1], h); got == "" || strings.HasPrefix(got, "0.000000") || strings.HasPrefix(got, "-") {
-			t.Errorf("point 1 %s = %q, want a positive value for an uphill leg", h, got)
+	// The GPX climbs 10 m on this leg and the service 20 m, over the same distance and minute:
+	// the calibrated slope is twice the GPX's, and the extra 10 m adds 0.1 km per minute, 6 per
+	// hour, to KmE/H and EpH.
+	num := func(h string) float64 {
+		t.Helper()
+		v, err := strconv.ParseFloat(cell(t, rows[1], h), 64)
+		if err != nil {
+			t.Fatalf("point 1 %s: %v", h, err)
 		}
+		return v
 	}
-	// Uphill, KmE and EpH add the same 1 km per 100 m of gain.
-	if km, ep := cell(t, rows[1], "KmE/H (Calibrated)"), cell(t, rows[1], "EpH (Calibrated)"); km != ep {
-		t.Errorf("point 1 calibrated KmE/H %q and EpH %q differ on an uphill leg", km, ep)
+	if raw, cal := num("Slope"), num("Slope (Calibrated)"); math.Abs(cal-2*raw) > 1e-5 {
+		t.Errorf("point 1 calibrated slope %f, want twice the GPX's %f", cal, raw)
+	}
+	for _, h := range []string{"KmE/H", "EpH"} {
+		if raw, cal := num(h), num(h+" (Calibrated)"); math.Abs(cal-raw-6) > 1e-4 {
+			t.Errorf("point 1 calibrated %s %f, want the GPX's %f plus 6", h, cal, raw)
+		}
 	}
 	if got := cell(t, rows[2], "Elevation (Calibrated) (m)"); got != "1040.000000" {
 		t.Errorf("point 2 calibrated elevation = %q, want 1040", got)
