@@ -110,6 +110,10 @@ func convertTracksToCSV(tracks []*gpx.Track, service elevation.Service) error {
 				KmEpH1 := 0.0
 				EpH := 0.0
 				EpH1 := 0.0
+				// The service has no elevation for some points. Those rows leave the calibrated
+				// elevation empty, and so do the calibrated differences that need it.
+				calibrated := service != nil && elevation.IsValid(elevs[k])
+				calibratedLeg := calibrated && (k == 0 || elevation.IsValid(elevs[k-1]))
 				if k > 0 {
 					p0 := s.Points[k-1]
 					dist = gpxutil.HaversinDistance(p0, p)
@@ -128,7 +132,7 @@ func convertTracksToCSV(tracks []*gpx.Track, service elevation.Service) error {
 					} else {
 						KmE -= elevGainLoss / 333.3
 					}
-					if service != nil {
+					if calibratedLeg {
 						elevGainLoss1 = *elevs[k] - *elevs[k-1]
 						slope1 = elevGainLoss1 / dist
 						vspeed1 = elevGainLoss1 / float64(dt.Hours())
@@ -169,13 +173,22 @@ func convertTracksToCSV(tracks []*gpx.Track, service elevation.Service) error {
 					fmt.Sprintf("%f", EpH),
 				}
 				if service != nil {
-					values = append(values,
-						fmt.Sprintf("%f", *elevs[k]),
-						fmt.Sprintf("%f", elevGainLoss1),
-						fmt.Sprintf("%f", slope1),
-						fmt.Sprintf("%f", vspeed1),
-						fmt.Sprintf("%f", KmEpH1),
-						fmt.Sprintf("%f", EpH1))
+					elev1 := ""
+					if calibrated {
+						elev1 = fmt.Sprintf("%f", *elevs[k])
+					}
+					leg1 := []string{"", "", "", "", ""}
+					if calibratedLeg {
+						leg1 = []string{
+							fmt.Sprintf("%f", elevGainLoss1),
+							fmt.Sprintf("%f", slope1),
+							fmt.Sprintf("%f", vspeed1),
+							fmt.Sprintf("%f", KmEpH1),
+							fmt.Sprintf("%f", EpH1),
+						}
+					}
+					values = append(values, elev1)
+					values = append(values, leg1...)
 				}
 				if gpx2csvTWD97 {
 					// Convert WGS84 coordinates to TWD97 TM2
