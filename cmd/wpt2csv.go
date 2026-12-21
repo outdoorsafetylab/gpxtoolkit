@@ -98,7 +98,12 @@ func convertWaypointsToCSV(waypoints []*gpx.WayPoint, service elevation.Service,
 			p.GetComment(),
 			p.GetSymbol())
 		if service != nil {
-			values = append(values, fmt.Sprintf("%f", *elevs[i]))
+			// The service has no elevation for some points: leave the cell empty.
+			calibrated := ""
+			if elevation.IsValid(elevs[i]) {
+				calibrated = fmt.Sprintf("%f", *elevs[i])
+			}
+			values = append(values, calibrated)
 		}
 		if dist {
 			if i != len(waypoints)-1 {
